@@ -1,0 +1,114 @@
+version: "3.9"
+
+services:
+  api:
+    image: carprice-api:latest
+    env_file:
+      - .env.api
+    volumes:
+      - sqlite_data:/app/data
+      - ./models:/app/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - frontend_net
+      - backend_net
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      update_config:
+        order: start-first
+        parallelism: 1
+        delay: 10s
+
+  worker:
+    image: carprice-api:latest
+    env_file:
+      - .env.api
+    command: celery -A celery_app.celery_app worker --loglevel=info --concurrency=1
+    volumes:
+      - sqlite_data:/app/data
+      - ./models:/app/models:ro
+    networks:
+      - backend_net
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      update_config:
+        order: start-first
+        parallelism: 1
+        delay: 10s
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - backend_net
+    stop_signal: SIGTERM
+    stop_grace_period: 20s
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  ui:
+    image: carprice-ui:latest
+    env_file:
+      - .env.ui
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860')"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - frontend_net
+    stop_signal: SIGTERM
+    stop_grace_period: 20s
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.swarm.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - frontend_net
+    stop_signal: SIGTERM
+    stop_grace_period: 20s
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+
+volumes:
+  sqlite_data:
+  redis_data:
+
+networks:
+  frontend_net:
+    driver: overlay
+  backend_net:
+    driver: overlay

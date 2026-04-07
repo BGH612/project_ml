@@ -1,0 +1,10 @@
+.env
+.env.api
+.env.ui
+
+__pycache__/
+*.pyc
+*.pyo
+
+.env
+*.log
